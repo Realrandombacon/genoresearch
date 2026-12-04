@@ -10,7 +10,7 @@ import re
 
 from config import (
     SEQUENCES_DIR, FINDINGS_DIR, FINDINGS_FILE,
-    DASHBOARD_STATUS, MEMORY_FILE, BASE_DIR,
+    DASHBOARD_STATUS, MEMORY_FILE, QUEUE_FILE,
 )
 
 
@@ -72,7 +72,7 @@ def read_live_status():
 
 def read_gene_queue():
     """Read gene_queue.json for pipeline status."""
-    queue_file = os.path.join(BASE_DIR, "gene_queue.json")
+    queue_file = QUEUE_FILE
     try:
         with open(queue_file, "r", encoding="utf-8") as f:
             return json.load(f)

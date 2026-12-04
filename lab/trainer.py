@@ -9,6 +9,7 @@ import time
 import shutil
 import logging
 import subprocess
+import sys
 import datetime
 
 from config import LAB_RUNS_DIR, LAB_CHECKPOINTS_DIR, BASE_DIR
@@ -110,7 +111,7 @@ class LabTrainer:
         result_path = os.path.join(exp_dir, "result.json")
 
         cmd = [
-            "python", self.TRAIN_SCRIPT,
+            sys.executable, self.TRAIN_SCRIPT,
             "--config", config_path,
             "--output", result_path,
             "--time-budget", str(self.TIME_BUDGET_SECONDS),

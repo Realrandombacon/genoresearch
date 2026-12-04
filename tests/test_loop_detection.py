@@ -2,7 +2,6 @@
 Tests for orchestrator/loop_detection.py — loop detection and breaking.
 """
 
-from unittest.mock import patch
 
 from orchestrator.loop_detection import is_looping, suggest_next_step
 

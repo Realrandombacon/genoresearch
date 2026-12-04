@@ -20,7 +20,13 @@ dev/
 
 # Results file
 results.tsv
+
+# Secrets — never commit (.env.example is the template)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
 
 # --- Run artifacts: regenerable / machine-specific, NOT shared ---
 # (findings/ and findings.tsv are intentionally NOT ignored — they are the product)
@@ -49,3 +55,6 @@ __tmp*.py
 reports/
 wiki/
 wiki_backups/
+
+# Superseded findings archived by save_finding (local history, not the product)
+findings/_superseded/

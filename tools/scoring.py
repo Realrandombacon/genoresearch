@@ -5,7 +5,6 @@ v4: Rebuilt scoring with higher component ceilings, insight bonuses, depth bonus
     Backward compatible via _compute_score / _classify_clinvar.
 """
 import re
-import math
 
 
 # -----------------------------------------------------------------------------

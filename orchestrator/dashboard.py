@@ -3,18 +3,17 @@ Dashboard — writes status JSON for external monitoring.
 """
 
 import json
-import os
 import datetime
 import logging
 
-from config import DASHBOARD_STATUS, BASE_DIR
+from config import DASHBOARD_STATUS, QUEUE_FILE
 
 log = logging.getLogger("genoresearch.dashboard")
 
 
 def _read_gene_queue_current():
     """Read the current gene from gene_queue.json, if any."""
-    queue_file = os.path.join(BASE_DIR, "gene_queue.json")
+    queue_file = QUEUE_FILE
     try:
         with open(queue_file, "r", encoding="utf-8") as f:
             gq = json.load(f)

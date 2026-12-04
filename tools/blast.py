@@ -6,6 +6,7 @@ Local BLAST+ requires: blast+ installed + database files in data/blastdb/.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -141,8 +142,15 @@ def _find_blast_bin(program: str) -> str | None:
     return None
 
 
+# Plain BLAST database names only: letters, digits, '_', '-', '.', no leading '-'
+# and no path separators (blocks path traversal and argv option injection).
+_DB_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63}$")
+
+
 def _find_local_db(db: str) -> str | None:
     """Check if a local BLAST database exists in BLAST_DB_DIR."""
+    if not _DB_NAME_RE.match(str(db or "")) or ".." in str(db):
+        return None
     local_name = _LOCAL_DB_MAP.get(db, db)
     db_path = os.path.join(BLAST_DB_DIR, local_name)
 
@@ -477,6 +485,12 @@ def download_blast_db(db_name: str = "swissprot") -> str:
       - nt (~100 GB) — all nucleotide sequences
       - nr (~100 GB) — all non-redundant protein sequences
     """
+    # The name comes from the LLM and is passed to an external program: only
+    # accept plain database names (no paths, no option-looking values).
+    if not _DB_NAME_RE.match(str(db_name or "")):
+        return (f"[ERROR] Invalid BLAST database name: {db_name!r}. "
+                "Use a plain name such as 'swissprot' or 'refseq_select_rna'.")
+
     update_script = os.path.join(BLAST_BIN_DIR, "update_blastdb.pl")
 
     # Check if perl is available
@@ -503,6 +517,7 @@ def download_blast_db(db_name: str = "swissprot") -> str:
     ]
 
     log.info("Downloading BLAST database '%s' to %s ...", db_name, BLAST_DB_DIR)
+    os.makedirs(BLAST_DB_DIR, exist_ok=True)
 
     try:
         result = subprocess.run(

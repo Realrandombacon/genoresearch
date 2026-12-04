@@ -25,19 +25,29 @@ if sys.platform == "win32":
 # Paths
 # ---------------------------------------------------------------------------
 
+# BASE_DIR = where the CODE lives. RUN_DIR = where a run's STATE lives
+# (findings, queue, memory, logs). They are the same by default; set
+# GENORESEARCH_RUN_DIR to point one shared codebase at a per-model run folder
+# (e.g. runs/GLM) instead of copying the whole code into each run.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+RUN_DIR = os.path.abspath(os.environ.get("GENORESEARCH_RUN_DIR", BASE_DIR))
+DATA_DIR = os.path.join(RUN_DIR, "data")
 SEQUENCES_DIR = os.path.join(DATA_DIR, "sequences")
 ALIGNMENTS_DIR = os.path.join(DATA_DIR, "alignments")
-FINDINGS_DIR = os.path.join(BASE_DIR, "findings")
-FINDINGS_FILE = os.path.join(BASE_DIR, "findings.tsv")
-REPORTS_DIR = os.path.join(BASE_DIR, "reports")
-RESEARCH_LOG = os.path.join(BASE_DIR, "research.log")
+FINDINGS_DIR = os.path.join(RUN_DIR, "findings")
+FINDINGS_FILE = os.path.join(RUN_DIR, "findings.tsv")
+REPORTS_DIR = os.path.join(RUN_DIR, "reports")
+RESEARCH_LOG = os.path.join(RUN_DIR, "research.log")
 # Optional: historical/archive log(s) — concatenated into dashboard reads.
 # If the file does not exist, the dashboard silently ignores it.
-RESEARCH_LOG_ARCHIVE = os.path.join(BASE_DIR, "research-archive.log")
-DASHBOARD_STATUS = os.path.join(BASE_DIR, "dashboard_status.json")
-MEMORY_FILE = os.path.join(BASE_DIR, "memory.json")
+RESEARCH_LOG_ARCHIVE = os.path.join(RUN_DIR, "research-archive.log")
+DASHBOARD_STATUS = os.path.join(RUN_DIR, "dashboard_status.json")
+MEMORY_FILE = os.path.join(RUN_DIR, "memory.json")
+QUEUE_FILE = os.path.join(RUN_DIR, "gene_queue.json")
+DARK_GENES_REFERENCE = os.path.join(RUN_DIR, "dark_genes_reference.tsv")
+
+# Rotate research.log once it grows past this size (bytes). 0 disables rotation.
+RESEARCH_LOG_MAX_BYTES = int(os.environ.get("RESEARCH_LOG_MAX_BYTES", 50 * 1024 * 1024))
 
 # ---------------------------------------------------------------------------
 # Lab (ML training) paths
@@ -51,12 +61,12 @@ LAB_CHECKPOINTS_DIR = os.path.join(DATA_DIR, "checkpoints")
 # External APIs
 # ---------------------------------------------------------------------------
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
 
 # Tier 1 — primary: large local model (best quality)
-OLLAMA_MODEL_PRIMARY = "qwen3.5:cloud"
+OLLAMA_MODEL_PRIMARY = os.environ.get("OLLAMA_MODEL_PRIMARY", "qwen3.5:cloud")
 # Tier 4 — fallback: small local model (always available)
-OLLAMA_MODEL_FALLBACK = "qwen3.5:4b"
+OLLAMA_MODEL_FALLBACK = os.environ.get("OLLAMA_MODEL_FALLBACK", "qwen3.5:4b")
 # Legacy alias (used by code that just needs "the ollama model")
 OLLAMA_MODEL = OLLAMA_MODEL_PRIMARY
 
@@ -91,7 +101,7 @@ SEMANTIC_SCHOLAR_API_KEY = os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "")
 BLAST_BIN_DIR = os.environ.get(
     "BLAST_BIN_DIR", r"C:\Program Files\NCBI\blast-2.17.0+\bin"
 )
-BLAST_DB_DIR = r"C:\blastdb"
+BLAST_DB_DIR = os.environ.get("BLAST_DB_DIR", r"C:\blastdb")
 # Use local BLAST when available, fallback to remote NCBI
 BLAST_LOCAL_ENABLED = True
 
@@ -113,6 +123,10 @@ LLM_CONTEXT_WINDOW = 16000
 RECOVERY_MAX_TOKENS = 500
 GROQ_MIN_INTERVAL = 1.0
 FAILOVER_MAX_WAIT = 60
+# Per-request timeout (s) for the Tier-1 Ollama model. Cloud reasoning models
+# (GLM, DeepSeek) routinely need several minutes for long generations.
+OLLAMA_PRIMARY_TIMEOUT = int(os.environ.get("OLLAMA_PRIMARY_TIMEOUT", 300))
+OLLAMA_FALLBACK_TIMEOUT = 180
 
 # ---------------------------------------------------------------------------
 # API timeouts
@@ -126,6 +140,8 @@ DOWNLOAD_TIMEOUT = 3600
 # Ensure required directories exist
 # ---------------------------------------------------------------------------
 
+# (BLAST_DB_DIR is deliberately NOT auto-created: it is a machine-level install
+# location, and creating "C:\\blastdb" on non-Windows hosts makes a junk folder.)
 for _d in [DATA_DIR, SEQUENCES_DIR, ALIGNMENTS_DIR, FINDINGS_DIR,
-           REPORTS_DIR, LAB_RUNS_DIR, LAB_CHECKPOINTS_DIR, BLAST_DB_DIR]:
+           REPORTS_DIR, LAB_RUNS_DIR, LAB_CHECKPOINTS_DIR]:
     os.makedirs(_d, exist_ok=True)

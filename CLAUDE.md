@@ -223,16 +223,44 @@ Mode hybride (défaut) : cascade automatique sur échec. Zero downtime.
 
 Le system prompt est dans `orchestrator/llm.py:build_system_prompt()`.
 
-### 8.1 Scoring = motivation
-L'agent est évalué sur :
-1. **Qualité des findings** (score 0-10)
-2. **Gestion de la queue** (pas de doublons, avancement des seeds)
+### 8.1 Orientation honnête (PAS le score)
+Le rubric de scoring a été **retiré du system prompt** (déc. 2026, porté depuis le run GLM) :
+il apprenait à l'agent à gamer le scorer. Le prompt demande maintenant une orientation
+honnête (établi vs inféré, confiance calibrée, test proposé). `scoring.py` reste calculé
+comme métrique **passive**. 🚫 Ne jamais re-gamifier l'agent autour du score.
+
+`save_finding` utilise un **contrat XML verbatim** : `<title>`, `<description>`, `<evidence>`
+(+ optionnels `<alt_hypotheses>`, `<confidence>`). Le parser accepte aussi le format
+`<tool_calls><invoke name=...>` des modèles de raisonnement cloud (DeepSeek).
 
 ### 8.2 Reflection prompt
 Après chaque tool call : résumé du résultat + suggestion prochaine étape + rappel critères scoring. **Ne force pas** une action spécifique.
 
 ### 8.3 Informations gratuites
 Quand `next_gene()` retourne "QUEUE EMPTY", inclure la liste des gènes DÉJÀ COMPLÉTÉS.
+
+---
+
+## 8.4 CONFIG PAR VARIABLES D'ENVIRONNEMENT (déc. 2026)
+
+Tout se règle dans `.env` (modèle : `.env.example`), sans copier le code :
+
+| Variable | Rôle |
+|---|---|
+| `OLLAMA_MODEL_PRIMARY` | Modèle Tier 1 (ex. `glm-5.2:cloud`, `deepseek-v4-pro:cloud`) |
+| `GENORESEARCH_RUN_DIR` | Dossier d'état du run (findings, queue, memory, logs). Défaut = dossier du code |
+| `BLAST_DB_DIR` / `BLAST_BIN_DIR` | Install BLAST+ locale |
+| `RESEARCH_LOG_MAX_BYTES` | Rotation de `research.log` (défaut 50 Mo) |
+
+➡️ Un seul codebase peut servir tous les runs du bake-off : `GENORESEARCH_RUN_DIR=runs/GLM`.
+
+**Garde-fous ajoutés :**
+- `read_file` refuse `.env`, clés, `.git/` et tout chemin hors projet (les findings sont publics).
+- `save_finding` ne **supprime plus jamais** : l'ancien finding d'un même gène est déplacé
+  dans `findings/_superseded/`, et une collision de nom de fichier ajoute un suffixe ` (2)`.
+- L'auto-population ignore les gènes sur haplotypes alternatifs / patches / scaffolds
+  (ex. CANX sur `HG30_PATCH`), qui passaient faussement pour « dark ».
+- CI GitHub Actions : `pytest` + `ruff` (erreurs de syntaxe / noms non définis).
 
 ---
 

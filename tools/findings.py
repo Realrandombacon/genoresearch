@@ -35,6 +35,39 @@ def _extract_gene_from_title(title: str) -> str:
     return ""
 
 
+SUPERSEDED_DIRNAME = "_superseded"
+
+
+def _archive_finding(path: str) -> None:
+    """Move a superseded finding into findings/_superseded/ (never delete it)."""
+    if not os.path.exists(path):
+        return
+    archive_dir = os.path.join(FINDINGS_DIR, SUPERSEDED_DIRNAME)
+    os.makedirs(archive_dir, exist_ok=True)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    dest = os.path.join(archive_dir, f"{stem}.{stamp}.md")
+    try:
+        os.replace(path, dest)
+        log.info("Superseded finding archived: %s -> %s", path, dest)
+    except OSError as e:
+        log.warning("Could not archive old finding %s: %s", path, e)
+
+
+def _unique_finding_path(safe_title: str) -> str:
+    """Path for a new finding file that never overwrites an existing one.
+
+    Titles are truncated to 60 chars, so two different genes can map to the same
+    file name; add a numeric suffix instead of silently overwriting.
+    """
+    path = os.path.join(FINDINGS_DIR, f"{safe_title}.md")
+    n = 2
+    while os.path.exists(path):
+        path = os.path.join(FINDINGS_DIR, f"{safe_title} ({n}).md")
+        n += 1
+    return path
+
+
 def save_finding(*args, title: str = "", description: str = "",
                   evidence: str = "", alt_hypotheses: str = "",
                   confidence: str = "", **kwargs) -> str:
@@ -176,18 +209,16 @@ def save_finding(*args, title: str = "", description: str = "",
             writer.writerow(["timestamp", "title", "description", "evidence"])
         writer.writerow([ts, title, description[:500], evidence[:500]])
 
-    # Remove ALL old finding files for the same gene (consolidation)
+    # Supersede old finding files for the same gene (consolidation). They are
+    # MOVED to findings/_superseded/, never deleted: findings are the product,
+    # and the symbol-based gene match can conflate distinct genes (e.g. two
+    # Ensembl IDs resolving to the same symbol), which used to lose data silently.
     for old_file in existing_files_to_remove:
-        if os.path.exists(old_file):
-            try:
-                os.remove(old_file)
-                log.info("Removed old finding: %s", old_file)
-            except OSError as e:
-                log.warning("Could not remove old finding: %s", e)
+        _archive_finding(old_file)
 
     # Save detailed finding as individual file
-    safe_title = "".join(c if c.isalnum() or c in " -_" else "" for c in title)[:60]
-    detail_path = os.path.join(FINDINGS_DIR, f"{safe_title}.md")
+    safe_title = "".join(c if c.isalnum() or c in " -_" else "" for c in title)[:60].strip()
+    detail_path = _unique_finding_path(safe_title or "finding")
     # Auto-score the finding based on evidence richness
     score = _compute_score(title, description, evidence)
     score_label = (
@@ -220,7 +251,8 @@ def save_finding(*args, title: str = "", description: str = "",
         if clinvar_type == 'cnv_only' and confidence in ('HIGH', 'MEDIUM-HIGH'):
             confidence = 'MEDIUM'
 
-    with open(detail_path, "w", encoding="utf-8") as f:
+    tmp_path = detail_path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         f.write(f"# {title}\n\n")
         f.write(f"**Date:** {ts}\n\n")
         f.write(f"**Quality Score:** {score}/10 ({score_label})\n\n")
@@ -230,6 +262,7 @@ def save_finding(*args, title: str = "", description: str = "",
             f.write(f"## Alternative Hypotheses\n{alt_hypotheses}\n\n")
         if evidence:
             f.write(f"## Evidence\n```\n{evidence}\n```\n")
+    os.replace(tmp_path, detail_path)  # atomic: no half-written finding on crash
 
     log.info("Finding saved: %s [score=%d/%d]", title, score, 10)
 
@@ -267,8 +300,8 @@ def save_finding(*args, title: str = "", description: str = "",
     # Auto-mark gene as DONE in dark_genes_reference.tsv
     if gene_name:
         try:
-            from config import BASE_DIR
-            ref_file = os.path.join(BASE_DIR, "dark_genes_reference.tsv")
+            import config as _config
+            ref_file = os.path.join(_config.RUN_DIR, "dark_genes_reference.tsv")
             if os.path.exists(ref_file):
                 import csv as _csv
                 rows = []
@@ -313,7 +346,8 @@ def list_findings() -> str:
                 })
 
     if not findings_from_files:
-        return "No findings recorded yet. Use save_finding(title, description, evidence) to log discoveries."
+        return ("No findings recorded yet. Use save_finding with the verbatim "
+                "<title>/<description>/<evidence> format to log discoveries.")
 
     # Sort by modification time (newest first)
     findings_from_files.sort(key=lambda x: x["modified"], reverse=True)
