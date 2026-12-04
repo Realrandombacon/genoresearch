@@ -5,16 +5,17 @@ Tracks discovery, pipeline progress, and prioritization.
 
 import json
 import os
+import shutil
 import logging
 import datetime
 
-from config import BASE_DIR
+from config import QUEUE_FILE as _CONFIG_QUEUE_FILE
 from tools.gene_filters import _is_pseudogene, _has_finding_on_disk, _get_known_genes
 from tools.seed_discovery import SEED_PREFIXES, advance_seed  # noqa: F401 (re-exported)
 
 log = logging.getLogger("genoresearch.gene_queue")
 
-QUEUE_FILE = os.path.join(BASE_DIR, "gene_queue.json")
+QUEUE_FILE = _CONFIG_QUEUE_FILE
 
 # Pipeline steps every gene must go through
 PIPELINE_STEPS = [
@@ -28,6 +29,47 @@ PIPELINE_STEPS = [
 ]
 
 
+REFERENCE_FILENAME = "dark_genes_reference.tsv"
+
+
+def _reference_file() -> str:
+    """Path of the run's dark_genes_reference.tsv (it lives next to the queue).
+
+    A fresh run folder (GENORESEARCH_RUN_DIR) starts without one: seed it with a
+    copy of the codebase's reference so the queue still auto-populates. The copy
+    is per-run because save_finding/gene_status mark genes DONE in it.
+    """
+    import config
+    ref_file = os.path.join(os.path.dirname(QUEUE_FILE), REFERENCE_FILENAME)
+    template = os.path.join(config.BASE_DIR, REFERENCE_FILENAME)
+    if (not os.path.exists(ref_file) and os.path.exists(template)
+            and os.path.abspath(template) != os.path.abspath(ref_file)):
+        try:
+            os.makedirs(os.path.dirname(ref_file), exist_ok=True)
+            shutil.copyfile(template, ref_file)
+            log.info("Seeded run reference %s from %s", ref_file, template)
+        except OSError as e:
+            log.warning("Could not seed %s from %s: %s", ref_file, template, e)
+    return ref_file
+
+
+PRIMARY_CHROMOSOMES = {str(i) for i in range(1, 23)} | {"X", "Y", "MT", "M"}
+
+
+def _is_primary_assembly(chromosome: str) -> bool:
+    """True for genes on primary chromosomes (1-22, X, Y, MT).
+
+    Empty/unknown values are accepted so older reference files without a
+    chromosome column keep working.
+    """
+    chrom = (chromosome or "").strip()
+    if not chrom:
+        return True
+    if chrom.lower().startswith("chr"):
+        chrom = chrom[3:]
+    return chrom.upper() in PRIMARY_CHROMOSOMES
+
+
 def _auto_populate_queue(q: dict, batch_size: int | None = None):
     """Auto-populate the queue from dark_genes_reference.tsv ONLY.
 
@@ -39,7 +81,7 @@ def _auto_populate_queue(q: dict, batch_size: int | None = None):
     # Also exclude genes already in the queue
     known.update(g["gene"].upper() for g in q.get("queue", []))
 
-    ref_file = os.path.join(os.path.dirname(QUEUE_FILE), "dark_genes_reference.tsv")
+    ref_file = _reference_file()
     if not os.path.exists(ref_file):
         log.warning("dark_genes_reference.tsv not found — cannot auto-populate")
         return
@@ -50,6 +92,7 @@ def _auto_populate_queue(q: dict, batch_size: int | None = None):
             reader = csv.DictReader(f, delimiter="\t")
             added = 0
             skipped_pseudo = 0
+            skipped_alt = 0
             for row in reader:
                 gene = row.get("gene_name", "").strip()
                 status = row.get("status", "").strip()
@@ -57,6 +100,12 @@ def _auto_populate_queue(q: dict, batch_size: int | None = None):
                 if not gene or status == "DONE":
                     continue
                 if gene.upper() in known:
+                    continue
+                # Skip genes annotated on alternate haplotypes / patches / scaffolds
+                # (e.g. CANX on HG30_PATCH): their Ensembl IDs carry no GO terms,
+                # so well-studied genes would wrongly look "dark".
+                if not _is_primary_assembly(row.get("chromosome", "")):
+                    skipped_alt += 1
                     continue
                 # Skip pseudogenes and withdrawn annotations
                 if _is_pseudogene(gene, desc):
@@ -75,6 +124,8 @@ def _auto_populate_queue(q: dict, batch_size: int | None = None):
                     break
             if skipped_pseudo > 0:
                 log.info("Filtered out %d pseudogenes/withdrawn from TSV", skipped_pseudo)
+            if skipped_alt > 0:
+                log.info("Filtered out %d genes on alt haplotypes/patches/scaffolds", skipped_alt)
             if added > 0:
                 q["stats"]["genes_queued"] = len(q["queue"])
                 log.info("Auto-populated %d genes from dark_genes_reference.tsv", added)
@@ -230,9 +281,11 @@ def next_gene(*args, **kwargs) -> str:
     return (
         f"ANALYZE: {gene}\n"
         f"Queue remaining: {len(q['queue'])}\n"
-        f"Use your tools to build the best possible finding for this gene.\n"
-        f"Your finding will be scored on COVERAGE, DEPTH, and INSIGHT (see scoring criteria).\n"
-        f"When done, call save_finding(title, description, evidence) then next_gene()."
+        f"Use your tools to gather multi-source evidence, then write an honest orientation: "
+        f"what this gene most likely IS, how confident we can be, and what would test it. "
+        f"Distinguish established facts from inference; flag leaps; calibrate confidence honestly.\n"
+        f"When done, log it with save_finding using the verbatim "
+        f"<title>/<description>/<evidence> format, then next_gene()."
     )
 
 
@@ -381,7 +434,7 @@ def complete_gene(*args, **kwargs) -> str:
     q["stats"]["genes_completed"] = len(q["completed"])
     _save_queue(q)
 
-    gene_info = gene_data if 'gene_data' in dir() else {"gene": gene_name, "steps_done": []}
+    gene_info = gene_data
     return (
         f"Gene '{gene_info.get('gene', gene_name)}' COMPLETED.\n"
         f"Total genes completed: {len(q['completed'])}\n"
@@ -467,7 +520,7 @@ def gene_status(*args, **kwargs) -> str:
     import csv
     from config import FINDINGS_DIR
 
-    ref_file = os.path.join(os.path.dirname(QUEUE_FILE), "dark_genes_reference.tsv")
+    ref_file = _reference_file()
     if not os.path.exists(ref_file):
         return "[ERROR] dark_genes_reference.tsv not found."
 

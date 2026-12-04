@@ -14,6 +14,7 @@ import pytest
 import config
 
 _original_base = config.BASE_DIR
+_original_run = config.RUN_DIR
 _original_findings = config.FINDINGS_DIR
 
 
@@ -21,6 +22,7 @@ _original_findings = config.FINDINGS_DIR
 def isolated_dirs(tmp_path):
     """Redirect all file I/O to a temp directory for each test."""
     config.BASE_DIR = str(tmp_path)
+    config.RUN_DIR = str(tmp_path)
     config.FINDINGS_DIR = str(tmp_path / "findings")
     config.FINDINGS_FILE = str(tmp_path / "findings.tsv")
     config.MEMORY_FILE = str(tmp_path / "memory.json")
@@ -39,6 +41,7 @@ def isolated_dirs(tmp_path):
 
     # Restore
     config.BASE_DIR = _original_base
+    config.RUN_DIR = _original_run
     config.FINDINGS_DIR = _original_findings
     findings_mod.FINDINGS_DIR = _original_findings
 
@@ -302,3 +305,52 @@ class TestPseudogeneDetection:
         from tools.gene_queue import _is_pseudogene
         assert _is_pseudogene("GENE1", "this is a pseudogene") is True
         assert _is_pseudogene("GENE1", "withdrawn from database") is True
+
+
+class TestAutoPopulateFilters:
+
+    HEADER = "gene_name\tgene_id\tchromosome\tlocation\tdescription\tstatus\n"
+
+    def _empty_queue(self):
+        return {"queue": [], "completed": [], "skipped": [], "in_progress": None,
+                "seed_index": 0,
+                "stats": {"genes_queued": 0, "genes_completed": 0, "genes_skipped": 0}}
+
+    def test_skips_alt_haplotype_and_patch_genes(self, isolated_dirs):
+        import tools.gene_queue as gq
+        (isolated_dirs / "dark_genes_reference.tsv").write_text(
+            self.HEADER
+            + "C1orf50\tENSG1\t1\t1:1-2\tuncharacterized\tTODO\n"
+            + "CANX\tENSG00000283777\tHG30_PATCH\tHG30_PATCH:1-2\tcalnexin\tTODO\n"
+            + "ACR\tENSG2\tKI270734.1\tKI270734.1:1-2\tacrosin\tTODO\n"
+            + "CXorf65\tENSG3\tX\tX:1-2\tuncharacterized\tTODO\n",
+            encoding="utf-8",
+        )
+        q = self._empty_queue()
+        gq._auto_populate_queue(q)
+        assert [e["gene"] for e in q["queue"]] == ["C1orf50", "CXorf65"]
+
+    def test_missing_chromosome_is_accepted(self):
+        import tools.gene_queue as gq
+        assert gq._is_primary_assembly("")
+        assert gq._is_primary_assembly("chr7")
+        assert gq._is_primary_assembly("MT")
+        assert not gq._is_primary_assembly("CHR_HSCHR6_MHC_COX_CTG1")
+
+    def test_fresh_run_dir_is_seeded_from_codebase_reference(self, isolated_dirs, monkeypatch):
+        """GENORESEARCH_RUN_DIR pointing at an empty folder must still auto-populate."""
+        import config
+        import tools.gene_queue as gq
+        code_dir = isolated_dirs / "code"
+        run_dir = isolated_dirs / "runs" / "GLM"
+        code_dir.mkdir()
+        (code_dir / "dark_genes_reference.tsv").write_text(
+            self.HEADER + "C2orf42\tENSG9\t2\t2:1-2\tuncharacterized\tTODO\n", encoding="utf-8")
+        monkeypatch.setattr(config, "BASE_DIR", str(code_dir))
+        monkeypatch.setattr(gq, "QUEUE_FILE", str(run_dir / "gene_queue.json"))
+
+        q = self._empty_queue()
+        gq._auto_populate_queue(q)
+
+        assert [e["gene"] for e in q["queue"]] == ["C2orf42"]
+        assert (run_dir / "dark_genes_reference.tsv").exists()

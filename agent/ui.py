@@ -4,9 +4,29 @@ Adapted from AstroResearch for genomics research.
 """
 
 import json
+import os
 import datetime
 
-from config import RESEARCH_LOG
+from config import RESEARCH_LOG, RESEARCH_LOG_MAX_BYTES
+
+
+def _rotate_log_if_needed(path: str = RESEARCH_LOG,
+                          max_bytes: int = RESEARCH_LOG_MAX_BYTES) -> None:
+    """Rename the log to research-YYYYmmdd-HHMMSS.log once it exceeds max_bytes.
+
+    Keeps the live log small so the dashboard parser stays fast. Rotated files
+    match the existing `research-*.log` .gitignore rule. Never raises.
+    """
+    if not max_bytes:
+        return
+    try:
+        if os.path.getsize(path) < max_bytes:
+            return
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        base, ext = os.path.splitext(path)
+        os.replace(path, f"{base}-{stamp}{ext}")
+    except OSError:
+        pass  # missing file or locked by another process: try again next time
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +177,7 @@ def log(level, message, **extra):
 
     # File log (plain text, no ANSI)
     full_ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    _rotate_log_if_needed()
     try:
         with open(RESEARCH_LOG, "a", encoding="utf-8") as f:
             if level == "THINK":

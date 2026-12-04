@@ -4,7 +4,6 @@ Tests for tools/findings.py — save_finding and helpers.
 
 import os
 
-import pytest
 
 from tools.findings import save_finding, list_findings, _extract_gene_from_title
 
@@ -104,3 +103,28 @@ class TestListFindings:
         assert "BRCA1" in result
         assert "TP53" in result
         assert "Total findings: 2" in result
+
+
+class TestFindingsAreNeverLost:
+
+    DESC = "Detailed enough description of the gene with domains and expression data."
+
+    def test_same_gene_supersedes_into_archive_not_delete(self, isolated_findings, mock_memory):
+        save_finding(title="C1orf50 - first hypothesis", description=self.DESC, evidence="IPR1")
+        save_finding(title="C1orf50 - second hypothesis", description=self.DESC, evidence="IPR2")
+
+        top = [f for f in os.listdir(isolated_findings["dir"]) if f.endswith(".md")]
+        assert top == ["C1orf50 - second hypothesis.md"]
+        archive = os.path.join(isolated_findings["dir"], "_superseded")
+        archived = os.listdir(archive)
+        assert len(archived) == 1
+        assert archived[0].startswith("C1orf50 - first hypothesis.")
+
+    def test_truncated_title_collision_does_not_overwrite(self, isolated_findings, mock_memory):
+        long_a = "Lowercase title that is long enough to be truncated at sixty chars AAA"
+        long_b = "Lowercase title that is long enough to be truncated at sixty chars BBB"
+        save_finding(title=long_a, description=self.DESC, evidence="x")
+        save_finding(title=long_b, description=self.DESC, evidence="y")
+        md = sorted(f for f in os.listdir(isolated_findings["dir"]) if f.endswith(".md"))
+        assert len(md) == 2
+        assert any("(2)" in f for f in md)

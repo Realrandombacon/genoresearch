@@ -36,3 +36,10 @@ def mock_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(mem_mod, "MEMORY_FILE", memory_file)
 
     return memory_file
+
+
+@pytest.fixture(autouse=True)
+def _never_touch_real_run_state(tmp_path, monkeypatch):
+    """Safety net: point RUN_DIR at a temp dir so no test can edit real run files
+    (e.g. save_finding marks genes DONE in RUN_DIR/dark_genes_reference.tsv)."""
+    monkeypatch.setattr(config, "RUN_DIR", str(tmp_path))

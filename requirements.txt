@@ -4,6 +4,8 @@
 
 # --- Core (agent + orchestrator + tools) ---
 requests>=2.31
+# Loads API keys from .env (without it, keys in .env are silently ignored)
+python-dotenv>=1.0
 
 # --- Dashboard (Flask web UI) ---
 flask>=3.0

@@ -7,12 +7,11 @@ import re
 import sys
 from collections import Counter
 
-root = r'C:\Users\bacoo\OneDrive\Bureau\Genoresearch'
+root = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, root)
 
+from config import FINDINGS_DIR  # honours GENORESEARCH_RUN_DIR
 from tools.scoring import compute_dual_score
-
-FINDINGS_DIR = os.path.join(root, "findings")
 
 # Regex to match old score line
 OLD_SCORE_RE = re.compile(

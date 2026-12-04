@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [hybrid]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # findings/ is ~95 MB; the tests don't need history
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest ruff
+      - name: Lint (syntax errors and undefined names only)
+        run: ruff check --isolated --select E9,F63,F7,F82 --exclude '*.ipynb' .
+      - name: Tests
+        run: python -m pytest -q

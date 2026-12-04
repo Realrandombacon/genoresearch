@@ -43,7 +43,14 @@ def interpro_scan(*args, accession_id: str = "", **kwargs) -> str:
         url2 = f"{INTERPRO_BASE}/entry/all/protein/UniProt/{accession_id}?format=json"
         resp2 = requests.get(url2, timeout=30)
         resp2.raise_for_status()
-        entries_data = resp2.json()
+        # InterPro returns 204 No Content (empty body) for proteins with NO
+        # entries — that is a valid "no domains" result, not an error. Guard
+        # against json() choking on an empty body so we fall through to the
+        # graceful "no domains found" handler below.
+        if resp2.status_code == 204 or not resp2.text.strip():
+            entries_data = {"results": []}
+        else:
+            entries_data = resp2.json()
     except (requests.Timeout, requests.ConnectionError, requests.HTTPError, ValueError, KeyError) as e:
         return f"[ERROR] InterPro entries lookup failed: {e}"
 
