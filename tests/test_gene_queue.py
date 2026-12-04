@@ -336,3 +336,21 @@ class TestAutoPopulateFilters:
         assert gq._is_primary_assembly("chr7")
         assert gq._is_primary_assembly("MT")
         assert not gq._is_primary_assembly("CHR_HSCHR6_MHC_COX_CTG1")
+
+    def test_fresh_run_dir_is_seeded_from_codebase_reference(self, isolated_dirs, monkeypatch):
+        """GENORESEARCH_RUN_DIR pointing at an empty folder must still auto-populate."""
+        import config
+        import tools.gene_queue as gq
+        code_dir = isolated_dirs / "code"
+        run_dir = isolated_dirs / "runs" / "GLM"
+        code_dir.mkdir()
+        (code_dir / "dark_genes_reference.tsv").write_text(
+            self.HEADER + "C2orf42\tENSG9\t2\t2:1-2\tuncharacterized\tTODO\n", encoding="utf-8")
+        monkeypatch.setattr(config, "BASE_DIR", str(code_dir))
+        monkeypatch.setattr(gq, "QUEUE_FILE", str(run_dir / "gene_queue.json"))
+
+        q = self._empty_queue()
+        gq._auto_populate_queue(q)
+
+        assert [e["gene"] for e in q["queue"]] == ["C2orf42"]
+        assert (run_dir / "dark_genes_reference.tsv").exists()

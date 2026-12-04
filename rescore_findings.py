@@ -6,7 +6,7 @@ import os
 import re
 from collections import defaultdict
 
-FINDINGS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "findings")
+from config import FINDINGS_DIR  # honours GENORESEARCH_RUN_DIR
 
 # --- Scoring function (same as findings.py) ---
 def compute_score(title, description, evidence=""):

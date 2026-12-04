@@ -3,7 +3,7 @@ import os, re
 from itertools import combinations
 from collections import Counter
 
-FINDINGS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "findings")
+from config import FINDINGS_DIR  # honours GENORESEARCH_RUN_DIR
 
 score_re = re.compile(r'\*\*Quality Score:\*\*\s*(\d+)/10')
 ntpm_re = re.compile(r'(\d+\.?\d*)\s*ntpm', re.IGNORECASE)

@@ -5,6 +5,7 @@ Tracks discovery, pipeline progress, and prioritization.
 
 import json
 import os
+import shutil
 import logging
 import datetime
 
@@ -26,6 +27,30 @@ PIPELINE_STEPS = [
     "annotate",     # uniprot_search/fetch for domain info
     "hypothesize",  # save_finding with function hypothesis
 ]
+
+
+REFERENCE_FILENAME = "dark_genes_reference.tsv"
+
+
+def _reference_file() -> str:
+    """Path of the run's dark_genes_reference.tsv (it lives next to the queue).
+
+    A fresh run folder (GENORESEARCH_RUN_DIR) starts without one: seed it with a
+    copy of the codebase's reference so the queue still auto-populates. The copy
+    is per-run because save_finding/gene_status mark genes DONE in it.
+    """
+    import config
+    ref_file = os.path.join(os.path.dirname(QUEUE_FILE), REFERENCE_FILENAME)
+    template = os.path.join(config.BASE_DIR, REFERENCE_FILENAME)
+    if (not os.path.exists(ref_file) and os.path.exists(template)
+            and os.path.abspath(template) != os.path.abspath(ref_file)):
+        try:
+            os.makedirs(os.path.dirname(ref_file), exist_ok=True)
+            shutil.copyfile(template, ref_file)
+            log.info("Seeded run reference %s from %s", ref_file, template)
+        except OSError as e:
+            log.warning("Could not seed %s from %s: %s", ref_file, template, e)
+    return ref_file
 
 
 PRIMARY_CHROMOSOMES = {str(i) for i in range(1, 23)} | {"X", "Y", "MT", "M"}
@@ -56,7 +81,7 @@ def _auto_populate_queue(q: dict, batch_size: int | None = None):
     # Also exclude genes already in the queue
     known.update(g["gene"].upper() for g in q.get("queue", []))
 
-    ref_file = os.path.join(os.path.dirname(QUEUE_FILE), "dark_genes_reference.tsv")
+    ref_file = _reference_file()
     if not os.path.exists(ref_file):
         log.warning("dark_genes_reference.tsv not found — cannot auto-populate")
         return
@@ -495,7 +520,7 @@ def gene_status(*args, **kwargs) -> str:
     import csv
     from config import FINDINGS_DIR
 
-    ref_file = os.path.join(os.path.dirname(QUEUE_FILE), "dark_genes_reference.tsv")
+    ref_file = _reference_file()
     if not os.path.exists(ref_file):
         return "[ERROR] dark_genes_reference.tsv not found."
 
